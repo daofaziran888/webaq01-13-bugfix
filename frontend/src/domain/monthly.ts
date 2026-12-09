@@ -1,5 +1,6 @@
-import { listRows, saveRows } from '@/data/local-store'
+import { listRows } from '@/data/local-store'
 import type { EntryRow } from '@/data/types'
+import { ensureCorrectionAudit } from './correction'
 
 export const MODULE = 'monthly'
 export const ENTITY = '监测月报'
@@ -69,24 +70,18 @@ export function getAlertSummaryForBasin(basinName: string): { total: number; byP
 
 /** 月报确认后触发数据审核（写入者：monthly→audit） */
 export function createAuditOnMonthlyConfirm(monthlyRow: EntryRow): EntryRow | null {
-  if (monthlyRow.status !== '已确认') return null
-  const auditRows = listRows('audit')
-  const id = Math.max(0, ...auditRows.map((r) => Number(r.id) || 0)) + 1
-  const audit: EntryRow = {
-    id,
-    status: '草稿',
-    pending: true,
-    abnormal: false,
-    审核编号: `AUDIT-${String(id).padStart(4, '0')}`,
-    审核结论: '待审核',
-    审核日期: new Date().toISOString().slice(0, 10),
-    登记编号: `AUDIT-${String(id).padStart(4, '0')}`,
-    负责人: String(monthlyRow['负责人'] || '审核组'),
-    生效版本: `v1.${id}`,
-    附注: `关联监测月报 ${monthlyRow['统计月份']} ${monthlyRow['流域名称']}`,
-  }
-  saveRows('audit', [...auditRows, audit])
-  return audit
+  // 幂等：已有可受理审核单时并入在办单，不重复建单
+  return ensureCorrectionAudit(monthlyRow).audit
+}
+
+/** 动作落盘后的联动（由 local-service 调用）：提交月报 → 确保唯一可受理审核单 */
+export function afterAction(row: EntryRow, action: string): string | void {
+  if (action !== '提交月报') return
+  const { audit, created } = ensureCorrectionAudit(row)
+  if (!audit) return
+  return created
+    ? `已生成审核任务 #${audit.id}（${audit['审核编号']}）`
+    : `补正已并入在办审核单 ${audit['审核编号']}，未重复建单`
 }
 
 /** 流域综合月报数据计算（消费者-转换者：monthly→water/alert 汇总） */

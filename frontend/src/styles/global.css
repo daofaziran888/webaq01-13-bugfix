@@ -253,3 +253,17 @@ h2 {
 }
 .status-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
 .legend-item { background: #eef2f7; border-radius: 999px; padding: 2px 10px; }
+/* 大台账分页 */
+.pagination { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.pagination .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+/* 审核单补正状态标记 */
+.tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; align-self: center; }
+.tag-actionable { background: #dcfae6; color: #175c3b; }
+.tag-readonly { background: #eef2f7; color: #64748b; }
+.tag-note { font-size: 12px; color: var(--muted); white-space: nowrap; align-self: center; }
+/* 月报审核记录面板 */
+.trail-panel { margin-top: 12px; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.trail-panel h4 { margin: 0 0 8px; font-size: 14px; }
+.trail-summary { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+.data-table.compact th, .data-table.compact td { padding: 6px 8px; font-size: 12px; }
+.side-effect-note { color: #175c3b; }

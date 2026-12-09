@@ -1,7 +1,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
-import Overview from '@/views/Overview.vue'
-import WorkbenchView from '@/views/WorkbenchView.vue'
+// 页面级按需加载：进入某个模块页才拉取对应 chunk
+const Overview = () => import('@/views/Overview.vue')
+const WorkbenchView = () => import('@/views/WorkbenchView.vue')
 
 const router = createRouter({
   history: createWebHistory(),

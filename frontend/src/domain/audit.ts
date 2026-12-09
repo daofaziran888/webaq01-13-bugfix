@@ -1,5 +1,6 @@
-import { listRows, saveRows } from '@/data/local-store'
+import { listRows } from '@/data/local-store'
 import type { EntryRow } from '@/data/types'
+import { afterAuditAction, guardAuditAction, writeBackAuditConclusion } from './correction'
 
 export const MODULE = 'audit'
 export const ENTITY = '数据审核'
@@ -8,7 +9,7 @@ export const OPERATION_TERM = "提交审核"
 export const FIELDS = ["审核编号", "审核结论", "审核日期", "登记编号", "负责人", "生效版本", "附注"]
 export const REQUIRED_FIELDS = ["审核编号", "审核结论", "审核日期"]
 export const STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
-export const ACTION_RULES: Record<string, string> = {"提交审核": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
+export const ACTION_RULES: Record<string, string> = {"提交审核": "已确认", "提交确认": "待确认", "重新打开": "待确认", "撤回记录": "已撤回"}
 
 export function validate(values: Record<string, string>): string[] {
   return REQUIRED_FIELDS.filter((field) => !values[field]?.trim())
@@ -16,6 +17,16 @@ export function validate(values: Record<string, string>): string[] {
 
 export function actionTarget(action: string): string | undefined {
   return ACTION_RULES[action]
+}
+
+/** 动作守卫：保证同一报告只有一张可受理审核单，终审单仅供核验 */
+export function actionGuard(row: EntryRow, action: string): { ok: boolean; message: string } {
+  return guardAuditAction(row, action)
+}
+
+/** 动作落盘后的联动：审核结论回写月报台账，审批列表与台账同步更新 */
+export function afterAction(row: EntryRow, action: string): string {
+  return afterAuditAction(row, action)
 }
 
 export function domainSnapshot(rows: EntryRow[]) {
@@ -39,7 +50,7 @@ export function getLabReportForAudit(auditRow: EntryRow): EntryRow | null {
   const labRows = listRows('lab')
   for (const lab of labRows) {
     const sampleCode = String(lab['样本编号'] || '')
-    if (note.includes(sampleCode) || note.includes('分析报告') && String(lab['登记编号']).includes(auditRow['审核编号']?.substring(5, 9) || '')) {
+    if (note.includes(sampleCode) || note.includes('分析报告') && String(lab['登记编号']).includes(String(auditRow['审核编号'] ?? '').substring(5, 9) || '')) {
       return lab
     }
   }
@@ -61,46 +72,15 @@ export function getMonthlyReportForAudit(auditRow: EntryRow): EntryRow | null {
 /** 获取审核关联的超标报警（消费者：audit→alert） */
 export function getAlertsForAudit(auditRow: EntryRow): EntryRow[] {
   return listRows('alert').filter((r) =>
-    String(r['附注'] || '').includes(`#${auditRow.id}`) || String(r['登记编号']).includes(auditRow['审核编号']?.substring(5, 9) || '')
+    String(r['附注'] || '').includes(`#${auditRow.id}`) || String(r['登记编号']).includes(String(auditRow['审核编号'] ?? '').substring(5, 9) || '')
   )
 }
 
 /** 审核不通过时撤回关联记录状态（写入者：audit→origin 模块反馈） */
 export function rejectAuditAndRevert(auditRow: EntryRow): { revertedModules: string[]; revertCount: number } {
-  const conclusion = String(auditRow['审核结论'] || '')
-  if (!conclusion.includes('不通过') && !conclusion.includes('驳回')) {
-    return { revertedModules: [], revertCount: 0 }
-  }
-  const reverted: string[] = []
-  const note = String(auditRow['附注'] || '')
-
-  if (note.includes('分析报告') || note.includes('LAB')) {
-    const labRows = listRows('lab').filter((r) => String(r['登记编号']).includes(note.substring(0, 8) || ''))
-    for (const lab of labRows) {
-      const idx = listRows('lab').findIndex((r) => r.id === lab.id)
-      if (idx >= 0) {
-        const updated = { ...listRows('lab')[idx], status: '已撤回', pending: false, abnormal: true }
-        const all = listRows('lab').map((r, i) => i === idx ? updated : r)
-        saveRows('lab', all)
-        reverted.push('lab')
-      }
-    }
-  }
-
-  if (note.includes('监测月报')) {
-    const monthlyRows = listRows('monthly').filter((r) => String(r['登记编号']).includes(note.substring(0, 8) || ''))
-    for (const m of monthlyRows) {
-      const idx = listRows('monthly').findIndex((r) => r.id === m.id)
-      if (idx >= 0) {
-        const updated = { ...listRows('monthly')[idx], status: '已撤回', pending: false, abnormal: true }
-        const all = listRows('monthly').map((r, i) => i === idx ? updated : r)
-        saveRows('monthly', all)
-        reverted.push('monthly')
-      }
-    }
-  }
-
-  return { revertedModules: reverted, revertCount: reverted.length }
+  // 精确回写关联月报：不通过 → 已撤回待补正，结论同步写进月报台账
+  const { revertedModules, revertCount } = writeBackAuditConclusion(auditRow)
+  return { revertedModules, revertCount }
 }
 
 /** 审核通过率统计（转换者：audit→按结论聚合） */

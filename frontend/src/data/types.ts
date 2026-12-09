@@ -26,11 +26,15 @@ export type PageResult = {
   total: number
   page: number
   size: number
+  /** 命中记录的状态分布（不分页，供统计卡片使用） */
+  statusCounts?: Record<string, number>
 }
 
 export type ActionResult = {
   ok: boolean
   message: string
+  /** 跨模块联动说明（如审核结论回写月报台账的结果） */
+  note?: string
 }
 
 export type OverviewResult = {
